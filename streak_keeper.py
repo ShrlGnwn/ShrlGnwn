@@ -31,14 +31,24 @@ def get_today_events():
         capture_output=True, text=True, timeout=30)
     if r.returncode != 0:
         print("ERR gh api:", r.stderr[:200]); return None
-    try:
-        events = json.loads(r.stdout)
-    except Exception:
-        # --paginate may emit multiple arrays; try line-delimited
-        events = []
-        for chunk in re.findall(r'\[.*?\]', r.stdout, re.S):
-            try: events += json.loads(chunk)
-            except Exception: pass
+    # --paginate emits one JSON array per page concatenated (no separator);
+    # parse the stream with raw_decode instead of regex/json.loads on the whole output.
+    events = []
+    dec = json.JSONDecoder()
+    i, s = 0, r.stdout
+    while i < len(s):
+        while i < len(s) and s[i] in " \r\n\t":
+            i += 1
+        if i >= len(s):
+            break
+        try:
+            obj, i = dec.raw_decode(s, i)
+        except Exception:
+            break
+        if isinstance(obj, list):
+            events += [e for e in obj if isinstance(e, dict)]
+        elif isinstance(obj, dict):
+            events.append(obj)
     today = today_wib()
     hits = []
     for e in events:
